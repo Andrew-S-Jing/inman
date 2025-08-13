@@ -3,4 +3,8 @@ uvicorn[standard]
 psycopg2-binary
 SQLAlchemy
 python-dotenv
+passlib
+bcrypt==3.2.0
+python-jose[cryptography]
+python-multipart
 pylint
