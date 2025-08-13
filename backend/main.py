@@ -1,31 +1,21 @@
 from datetime import timedelta
-from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from . import auth, crud, models, schemas
-from .database import SessionLocal, engine
+from .auth import auth_guard
+from .database import get_db, engine
 
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
 
-# Dependency
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
 @app.post("/token", response_model=schemas.Token)
 async def login_for_access_token(
-    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
-    db: Annotated[Session, Depends(get_db)],
+    form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
 ):
     user = auth.authenticate_user(db, form_data.username, form_data.password)
     if not user:
@@ -44,8 +34,8 @@ async def login_for_access_token(
 @app.post("/users/invite", response_model=schemas.User)
 def invite_user(
     user: schemas.UserCreate,
-    db: Annotated[Session, Depends(get_db)],
-    _current_user: Annotated[models.User, Depends(auth.get_current_active_user)],
+    db: Session = Depends(get_db),
+    _current_user: models.User = Depends(auth_guard),
 ):
     db_user = crud.get_user_by_username(db, username=user.username)
     if db_user:
@@ -56,10 +46,10 @@ def invite_user(
 @app.delete("/users/{user_id}", response_model=schemas.User)
 def delete_user(
     user_id: int,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[models.User, Depends(auth.get_current_active_user)],
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth_guard),
 ):
-    if user_id == current_user.id:
+    if user_id == getattr(current_user, "id"):
         raise HTTPException(status_code=400, detail="You cannot delete yourself.")
 
     user_to_delete = crud.get_user(db, user_id=user_id)
@@ -71,7 +61,10 @@ def delete_user(
 
 @app.get("/users/", response_model=list[schemas.User])
 def read_users(
-    db: Annotated[Session, Depends(get_db)], skip: int = 0, limit: int = 100
+    db: Session = Depends(get_db),
+    skip: int = 0,
+    limit: int = 100,
+    _current_user: models.User = Depends(auth_guard),
 ):
     users = crud.get_users(db, skip=skip, limit=limit)
     return users
@@ -79,7 +72,7 @@ def read_users(
 
 @app.get("/users/me/", response_model=schemas.User)
 async def read_users_me(
-    current_user: Annotated[schemas.User, Depends(auth.get_current_active_user)]
+    current_user: models.User = Depends(auth_guard),
 ):
     return current_user
 
@@ -87,8 +80,8 @@ async def read_users_me(
 @app.post("/items/", response_model=schemas.Item)
 def create_item_for_current_user(
     item: schemas.ItemCreate,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[models.User, Depends(auth.get_current_active_user)],
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth_guard),
 ):
     return crud.create_user_item(
         db=db, item=item, user_id=getattr(current_user, "id")
@@ -97,7 +90,10 @@ def create_item_for_current_user(
 
 @app.get("/items/", response_model=list[schemas.Item])
 def read_items(
-    db: Annotated[Session, Depends(get_db)], skip: int = 0, limit: int = 100
+    db: Session = Depends(get_db),
+    skip: int = 0,
+    limit: int = 100,
+    _current_user: models.User = Depends(auth_guard),
 ):
     items = crud.get_items(db, skip=skip, limit=limit)
     return items
